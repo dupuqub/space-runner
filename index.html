@@ -22,7 +22,18 @@ aside{border-radius:16px;font:12px/1.7 system-ui;background:#192830aa;backdrop-f
 .pad{background:#19232985;border-color:#fff5da80}
 .pad b,#restart{font:700 12px/44px system-ui;letter-spacing:1px;background:#23313ce0}
 #restart{padding:0 15px}
+#energy{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(36vw,320px);font:700 10px system-ui;letter-spacing:1px;padding:8px 12px;background:#14232dd9;border-radius:12px;pointer-events:none}
+#amount{float:right}
+#energy div{height:7px;background:#ffffff35;border-radius:6px;margin-top:5px;overflow:hidden}
+#meter{display:block;height:100%;background:#74f4d7;transition:width .15s}
+#hit{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 12vh #ff451a;opacity:0}
+#lost{position:fixed;inset:0;background:#10182688;text-align:center;align-content:center;z-index:3;font:700 24px system-ui}
+#again{display:block;margin:16px auto;border:none;border-radius:22px;background:#ffe3aa;color:#18212d;font:bold 16px system-ui;padding:12px 24px}
 </style>
+<div id="hit"></div>
+<div id="energy"><span id="amount">100%</span>ENERGIA<div><i id="meter"></i></div></div>
+<div id="lost" hidden>Nave destruída<button id="again">Voar de novo</button></div>
+
 <aside><b id="v">Carregando…</b><span class="help"><br>Q / A　 Esquerdo + / −<br>E / D　 Direito　+ / −<br>R　　　 Reiniciar</span></aside>
 <button id="restart">Reiniciar</button>
 <div class="pad" id="left"><i></i><b>ESQ</b></div>
@@ -67,7 +78,7 @@ const chunks=new Map(),size=80
 function build(X,Z){
  let seed=(Math.imul(X,73856093)^Math.imul(Z,19349663)^8754)>>>0
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- const pos=[],colors=[],walls=[]
+ const pos=[],colors=[],walls=[],ramps=[]
  function tri(a,b,c,col){
   pos.push(...a,...b,...c)
   const k=new T.Color(col).multiplyScalar(.89+.16*rnd())
@@ -99,7 +110,7 @@ function build(X,Z){
    for(let j=0;j<3;j++)tri([x-.18,y-.12,z],[x+.18,y-.12,z],[x+(j-1)*.34,y+k*(.19+rnd()*.32),z+.1],j?0xd4b345:0xffe09b)
    continue
   }
-  const tree=i<17,r=tree?.36*k:1.32*k
+  const start=pos.length,tree=i<17,r=tree?.36*k:1.32*k
   const length=tree?3*k:k
   const sh=(a,b)=>[x+a,height(x+a,z+b)+.145,z+b]
   const A=sh(-k,0),B=sh(0,-k),C=sh(length+k,length*.72),D=sh(length*.6,length+k)
@@ -109,14 +120,38 @@ function build(X,Z){
    const autumn=rnd()<.24
    for(let j=0;j<3;j++)frustum(x,y+k*(1.15+1.32*j),z,k*(1.94-j*.32),0,k*3.3,autumn?[0xa43d23,0xcf5621,0xed8626][j]:[0x194a43,0x23604e,0x337559][j],7)
   }else frustum(x,y-.7,z,r*1.25,r*.65,k*1.65,0x807173,6,.4)
-  walls.push(w.createCollider(R.ColliderDesc.cylinder(2,r).setTranslation(x,1,z).setFriction(.05).setRestitution(.18)))
+  walls.push({x,z,r,k,tree,start,end:pos.length,id:X+':'+Z+':'+i})
  }
+ // Low stones and wooden launch ramps along the trails.
+ const lane=160*Math.round(X/2)
+ if(X%2===0){
+  const z=Z*80+57,x=lane+path(z)+1,y=height(x,z),start=pos.length
+  frustum(x,y-.22,z,.88,.47,.88,0x665966,6,.14)
+  walls.push({x,z,r:.83,k:.6,tree:false,start,end:pos.length,id:X+':'+Z+':stone'})
+  if(Z%2!==0){
+   const z=Z*80+21,x=lane+(Z===-1?0:path(z))
+   const p=(a,b,l=0)=>[x+a,height(x+a,z+b)+.13+2.4*(1-abs(b)/8)+l,z+b]
+   function quad(a,b,c,d,color){tri(a,b,c,color);tri(c,d,a,color)}
+   for(let j=-8;j<8;j++){
+    quad(p(-3,j),p(-3,j+1),p(3,j+1),p(3,j),j%2?0xa0582b:0xc87b39)
+    for(const side of [-3,3]){
+     quad(p(side,j),p(side,j+1),p(side,j+1,-2.8),p(side,j,-2.8),0x77452a)
+     const a=side*.88
+     quad(p(side,j,.04),p(side,j+1,.04),p(a,j+1,.04),p(a,j,.04),0xffdb72)
+    }
+   }
+   for(const dir of [-1,1])for(const b of [2,5])for(const a of [-1.6,1.6])
+    quad(p(0,b*dir,.06),p(a,(b+1)*dir,.06),p(a,(b+1.65)*dir,.06),p(0,(b+.65)*dir,.06),0xfff3bf)
+   ramps.push({x,z})
+  }
+ }
+ for(const o of walls)if(broken.has(o.id))pos.fill(0,o.start,o.end)
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
  geo.computeVertexNormals()
  const mesh=new T.Mesh(geo,land);s.add(mesh)
- return {X,Z,mesh,walls}
+ return {X,Z,mesh,walls,ramps}
 }
 let cx,cz,pending=[]
 function stream(x,z){
@@ -128,7 +163,7 @@ function stream(x,z){
  pending=[]
  cx=X;cz=Z
  for(const [id,q] of chunks)if(abs(X-q.X)>2||abs(Z-q.Z)>2){
-  s.remove(q.mesh);q.mesh.geometry.dispose();q.walls.forEach(v=>w.removeCollider(v,true));chunks.delete(id)
+  s.remove(q.mesh);q.mesh.geometry.dispose();chunks.delete(id)
  }
  for(let a=X-2;a<=X+2;a++)for(let b=Z-2;b<=Z+2;b++){
   const id=a+','+b
@@ -179,7 +214,80 @@ let heading=0
 const body=w.createRigidBody(R.RigidBodyDesc.dynamic().enabledTranslations(true,false,true).enabledRotations(false,true,false).setLinearDamping(.29).setAngularDamping(3.6).setCcdEnabled(true))
 w.createCollider(R.ColliderDesc.cuboid(1.89,.4,1.7).setMass(1).setFriction(.1),body)
 const zero={x:0,y:0,z:0},keys=new Set()
-function reset(){motors.fill(0);heading=0;body.setTranslation({x:0,y:1,z:0},true);body.setRotation({...zero,w:1},true);body.setLinvel(zero,true);body.setAngvel(zero,true)}
+let energy=100,lift=0,vertical=0,flash=0,deadTime=0
+const broken=new Set(),debris=[]
+const shard=new T.IcosahedronGeometry(1,0)
+const paints=[0x483b40,0x998585,0x8e4f23,0x206149,0xe84220,0xffc455,0xfff2bd].map(color=>new T.MeshLambertMaterial({color,flatShading:true}))
+function burst(x,y,z,type){
+ const v=body.linvel()
+ for(let i=0;i<(type===4?44:14);i++){
+  const a=i*2.4,r=3+Math.random()*8
+  const m=new T.Mesh(shard,paints[type+i%(type===4?3:2)])
+  const scale=.09+Math.random()*.26
+  m.scale.set(scale,scale*(type===2?2:1),scale*.8)
+  m.position.set(x,y,z)
+  s.add(m)
+  debris.push({m,v:new V(cos(a)*r+v.x*.38,3+Math.random()*9,sin(a)*r+v.z*.38),life:1.2})
+ }
+}
+function impacts(){
+ const {x,z}=body.translation(),v=body.linvel(),speed=Math.hypot(v.x,v.z)
+ stream(x,z)
+ for(let i=debris.length-1;i>=0;i--){
+  const d=debris[i]
+  d.v.y-=.32;d.m.position.addScaledVector(d.v,1/60);d.m.rotation.x+=.12;d.m.rotation.y+=.18
+  if((d.life-=1/60)<.35)d.m.scale.multiplyScalar(.89)
+  if(d.life<=0){s.remove(d.m);debris.splice(i,1)}
+ }
+ flash=Math.max(0,flash-.045)
+ if(!energy){deadTime+=1/60;return}
+ vertical-=7/60
+ lift=Math.max(0,lift+vertical/60)
+ if(!lift)vertical=0
+ const right=vec(1,0,0)
+ for(const q of chunks.values()){
+  if(abs(q.X-cx)>1||abs(q.Z-cz)>1)continue
+  for(const ramp of q.ramps){
+   const dz=z-ramp.z
+   if(abs(x-ramp.x)>3||abs(dz)>8)continue
+   const floor=2.4*(1-abs(dz)/8)
+   if(lift<=floor+.015&&(vertical<=0||dz*v.z<0)){
+    lift=floor
+    vertical=dz*v.z<=0?Math.min(8.5,abs(v.z)*.29):0
+   }
+  }
+  for(const o of q.walls){
+   if(broken.has(o.id)||lift>(o.tree?6.4*o.k:Math.max(.35,1.65*o.k-.95)))continue
+   const dx=o.x-x,dz=o.z-z
+   if(abs(dx)>5||abs(dz)>5)continue
+   const a=Math.max(0,abs(dx*right.x+dz*right.z)-1.88)
+   const b=Math.max(0,abs(dx*right.z-dz*right.x)-1.65)
+   if(a*a+b*b>o.r*o.r)continue
+   broken.add(o.id)
+   const attr=q.mesh.geometry.attributes.position
+   attr.array.fill(0,o.start,o.end);attr.needsUpdate=true
+   const small=!o.tree&&o.k<.95
+   const damage=small?2:Math.round((o.tree?10:7)*o.k*(.65+speed/55))
+   energy=Math.max(0,energy-damage);flash=small?.32:1
+   burst(o.x,height(o.x,o.z)+(o.tree?2:1),o.z,o.tree?2:0)
+   if(!energy){
+    burst(x,height(x,z)+1.3+lift,z,4)
+    ship.visible=shadow.visible=false
+    return
+   }
+   if(!o.tree&&speed>4)vertical=Math.max(vertical,Math.min(small?3.9:5.3,speed*.19))
+  }
+ }
+}
+function reset(){
+ energy=100;lift=vertical=flash=deadTime=0;ship.visible=shadow.visible=true
+ for(const d of debris)s.remove(d.m)
+ debris.length=0
+ if(broken.size){
+  for(const q of chunks.values()){s.remove(q.mesh);q.mesh.geometry.dispose()}
+  broken.clear();chunks.clear();cx=cz=undefined
+ }
+ motors.fill(0);heading=0;body.setTranslation({x:0,y:1,z:0},true);body.setRotation({...zero,w:1},true);body.setLinvel(zero,true);body.setAngvel(zero,true)}
 reset()
 onkeydown=e=>{keys.add(e.code);if(e.code==='KeyR')reset()}
 onkeyup=e=>keys.delete(e.code)
@@ -219,8 +327,10 @@ onblur=clearInputs
 addEventListener('resize',clearInputs)
 document.addEventListener('visibilitychange',clearInputs)
 document.querySelector('#restart').onclick=()=>{clearInputs();reset()}
+document.querySelector('#again').onclick=()=>{clearInputs();reset()}
 const vec=(x,y,z)=>new T.Vector3(x,y,z).applyQuaternion(body.rotation())
 function step(){
+ if(!energy){impacts();return}
  const right=vec(1,0,0),speed=right.dot(body.linvel())
  body.applyImpulse(right.multiplyScalar(-speed*.052),true)
  for(let i=0;i<2;i++){
@@ -229,7 +339,7 @@ function step(){
  motors[i]+=(target-motors[i])*(1-Math.exp(-1/(60*(target===0?.42:.66))))
  body.applyImpulseAtPoint(vec(0,0,-motors[i]*6.8/60),vec(i?.76:-.76,0,0).add(body.translation()),true)
  }
- w.step()
+ w.step();impacts()
 }
 let last=performance.now(),acc=0
 const speedometer=document.querySelector('#v')
@@ -237,11 +347,10 @@ function draw(t){
  const dt=Math.min(.15,(t-last)/1000);last=t;acc+=dt
  while(acc>=1/60){step();acc-=1/60}
  const {x,z}=body.translation(),y=height(x,z),speed=new V().copy(body.linvel()).length()
- stream(x,z)
- ship.position.set(x,y+1.27+.075*sin(t*.003),z);ship.quaternion.copy(body.rotation())
+ ship.position.set(x,y+lift+1.27+.075*sin(t*.003),z);ship.quaternion.copy(body.rotation())
  const slope=(dx,dz)=>(height(x+dx,z+dz)-height(x-dx,z-dz))/2
  const f=vec(0,0,-1),r=vec(1,0,0)
- hull.rotation.x=slope(f.x,f.z)+.03*sin(t*.002)
+ hull.rotation.x=vertical*.026+slope(f.x,f.z)+.03*sin(t*.002)
  hull.rotation.z=slope(r.x,r.z)+body.angvel().y*.19
  shadow.position.set(x,y+.14,z)
  shadow.quaternion.setFromUnitVectors(new V(0,0,1),new V(-slope(1,0),1,-slope(0,1)).normalize())
@@ -253,12 +362,19 @@ function draw(t){
  const yaw=Math.atan2(-f.x,-f.z)
  heading+=Math.atan2(sin(yaw-heading),cos(yaw-heading))*(1-Math.exp(-dt*8))
  const dist=(c.aspect<.8?12:8.6)+speed*.043
- c.position.set(x+sin(heading)*dist,y+4.85,z+cos(heading)*dist)
+ c.position.set(x+sin(heading)*dist,y+4.85+lift*.75,z+cos(heading)*dist)
  c.position.y=Math.max(c.position.y,height(c.position.x,c.position.z)+2)
- c.lookAt(x-13*sin(heading),y+1.85+.48*(height(x+13*f.x,z+13*f.z)-y),z-13*cos(heading))
+ c.lookAt(x-13*sin(heading),y+1.85+lift*.66+.48*(height(x+13*f.x,z+13*f.z)-y),z-13*cos(heading))
  c.fov=59+speed*.24;c.updateProjectionMatrix()
  sky.position.copy(c.position);peaks.position.copy(c.position)
  speedometer.textContent=Math.round(speed*3.6)+' km/h'
+ const meter=document.getElementById('meter')
+ meter.style.width=energy+'%'
+ meter.style.background=energy>45?'#74f4d7':energy>20?'#ffd466':'#ff6249'
+ document.getElementById('amount').textContent=energy+'%'
+ document.getElementById('hit').style.opacity=flash
+ document.getElementById('lost').hidden=deadTime<.45
+ if(!energy)speedometer.textContent='0 km/h'
  g.render(s,c);requestAnimationFrame(draw)
 }
 requestAnimationFrame(draw)
