@@ -16,6 +16,12 @@ aside{left:max(14px,env(safe-area-inset-left))}
 .pad i{position:absolute;top:24px;bottom:24px;width:4px;background:#ffffff33}
 .pad b{position:absolute;top:50%;margin-top:-24px;width:78%;height:48px;background:#20364c;border:2px solid currentColor;box-sizing:border-box;border-radius:30px;box-shadow:0 4px 10px #0006;text-align:center;line-height:44px;color:white}
 }
+aside{border-radius:16px;font:12px/1.7 system-ui;background:#192830aa;backdrop-filter:blur(8px)}
+#v{font:italic 800 21px system-ui;color:#fff6d8}
+.help{opacity:.86}
+.pad{background:#19232985;border-color:#fff5da80}
+.pad b,#restart{font:700 12px/44px system-ui;letter-spacing:1px;background:#23313ce0}
+#restart{padding:0 15px}
 </style>
 <aside><b id="v">Carregando…</b><span class="help"><br>Q / A　 Esquerdo + / −<br>E / D　 Direito　+ / −<br>R　　　 Reiniciar</span></aside>
 <button id="restart">Reiniciar</button>
@@ -29,32 +35,151 @@ const w=new R.World({x:0,y:0,z:0}),s=new T.Scene,c=new T.PerspectiveCamera(65,1,
 document.body.append(g.domElement)
 onresize=()=>{g.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()}
 onresize()
-s.background=new T.Color(0x192639)
-s.add(new T.HemisphereLight(0xffffff,0x99bbee,1.8))
-const sun=new T.DirectionalLight(0xffffff,2)
-sun.position.set(4,9,3);s.add(sun)
-function box(parent,x,y,z,a,b,d,color){
- const geo=new T.BoxGeometry(a,b,d),m=new T.Mesh(geo,new T.MeshStandardMaterial({color}))
- m.position.set(x,y,z);parent.add(m)
- m.add(new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.42})))
- return m
+const V=T.Vector3,{sin,cos,abs,PI}=Math
+g.setPixelRatio(Math.min(devicePixelRatio,1.5))
+s.fog=new T.Fog(0xffdfb1,45,157)
+s.add(new T.HemisphereLight(0xfff5ea,0xd6abb1,1.65))
+const sun=new T.DirectionalLight(0xffe1aa,2.15)
+sun.position.set(-6,7,-4);s.add(sun)
+const sky=new T.Mesh(new T.SphereGeometry(490,48,32),new T.ShaderMaterial({
+ side:T.BackSide,depthWrite:false,
+ vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 d;
+ void main(){
+ vec3 n=normalize(d);float a=distance(n,normalize(vec3(-.43,.24,-1.)));
+ vec3 col=mix(vec3(1.,.74,.44),vec3(.075,.42,.63),smoothstep(.01,.53,n.y));
+ col+=vec3(1.,.58,.16)*(.52*exp(-6.*a)+1.7*(1.-smoothstep(.057,.059,a)));
+ gl_FragColor=vec4(col,1.);
+ #include <colorspace_fragment>
+ }`
+}))
+c.far=550;c.updateProjectionMatrix();s.add(sky)
+const peaks=new T.Group();s.add(peaks)
+for(let i=0;i<68;i++){
+ const a=i*2.4,h=33+60*(.5+.5*sin(i*37)),r=310+42*sin(i*21)
+ const m=new T.Mesh(new T.ConeGeometry(85,h,7),new T.MeshLambertMaterial({color:i%2?0xeab694:0xd7a596,fog:false,flatShading:true,emissive:0x784849}))
+ m.rotation.y=a*4;m.position.set(r*sin(a),h/2-23,r*cos(a));peaks.add(m)
 }
-box(s,0,-.12,0,120,.2,120,0x273649)
-s.add(new T.GridHelper(120,60,0x7fbbcf,0x506983))
-function block(x,z,a,d,h=3,color=0xe86624){
- box(s,x,h/2,z,a,h,d,color)
- w.createCollider(R.ColliderDesc.cuboid(a/2,h/2,d/2).setTranslation(x,h/2,z).setRestitution(.25))
+const height=(x,z)=>2*sin(z*.036)+2.4*sin(x*.057+z*.021)+1.5*cos(x*.078-z*.046)+.47*sin(x*.14+z*.11)
+const path=z=>8*sin(z*.021)-4*sin(z*.042)
+const land=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true})
+const chunks=new Map(),size=80
+function build(X,Z){
+ let seed=(Math.imul(X,73856093)^Math.imul(Z,19349663)^8754)>>>0
+ const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const pos=[],colors=[],walls=[]
+ function tri(a,b,c,col){
+  pos.push(...a,...b,...c)
+  const k=new T.Color(col).multiplyScalar(.89+.16*rnd())
+  for(let j=0;j<3;j++)colors.push(k.r,k.g,k.b)
+ }
+ const grid=(i,j)=>{
+  const z=Z*size+j*4,x=X*size+i*4+path(z)
+  return [x,height(x,z),z]
+ }
+ for(let j=0;j<20;j++)for(let i=0;i<20;i++){
+  const a=grid(i,j),b=grid(i+1,j),d=grid(i,j+1),e=grid(i+1,j+1)
+  const u=Math.abs(X*20+i+.5)%40
+  const v=sin(a[0]*.13)+cos(a[2]*.16)+rnd()*.6
+  const color=u<1||u>39?0xd59758:v>1?0xb7a847:v<-.55?0x789349:0x9ea042
+  tri(a,d,b,color);tri(b,d,e,color)
+ }
+ function frustum(x,y,z,r,t,h,col,n=6,lean=0){
+  const ring=(i,k)=>[x+cos(i*2*PI/n)*(k?t:r)+lean*k,y+h*k,z+sin(i*2*PI/n)*(k?t:r)]
+  for(let i=0;i<n;i++){
+   tri(ring(i,0),ring(i,1),ring(i+1,0),col)
+   if(t){tri(ring(i,1),ring(i+1,1),ring(i+1,0),col);tri([x+lean,y+h,z],ring(i+1,1),ring(i,1),col)}
+  }
+ }
+ for(let i=0;i<145;i++){
+  const z=(Z+rnd())*size,x=(X+rnd())*size+path(z),y=height(x,z),u=abs(x-path(z))%160
+  if(u<6||u>154||(abs(x)<5&&abs(z)<130))continue
+  const k=.6+rnd()*1.1
+  if(i>=25){
+   for(let j=0;j<3;j++)tri([x-.18,y-.12,z],[x+.18,y-.12,z],[x+(j-1)*.34,y+k*(.19+rnd()*.32),z+.1],j?0xd4b345:0xffe09b)
+   continue
+  }
+  const tree=i<17,r=tree?.36*k:1.32*k
+  const length=tree?3*k:k
+  const sh=(a,b)=>[x+a,height(x+a,z+b)+.145,z+b]
+  const A=sh(-k,0),B=sh(0,-k),C=sh(length+k,length*.72),D=sh(length*.6,length+k)
+  tri(A,D,B,0x687338);tri(B,D,C,0x687338)
+  if(tree){
+   frustum(x,y-.6,z,r,.21*k,3*k,0x694135)
+   const autumn=rnd()<.24
+   for(let j=0;j<3;j++)frustum(x,y+k*(1.15+1.32*j),z,k*(1.94-j*.32),0,k*3.3,autumn?[0xa43d23,0xcf5621,0xed8626][j]:[0x194a43,0x23604e,0x337559][j],7)
+  }else frustum(x,y-.7,z,r*1.25,r*.65,k*1.65,0x807173,6,.4)
+  walls.push(w.createCollider(R.ColliderDesc.cylinder(2,r).setTranslation(x,1,z).setFriction(.05).setRestitution(.18)))
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.computeVertexNormals()
+ const mesh=new T.Mesh(geo,land);s.add(mesh)
+ return {X,Z,mesh,walls}
 }
-for(let n of [-60,60]){block(n,0,1,120,1.4,0x417492);block(0,n,120,1,1.4,0x417492)}
-for(let p of [[-8,16,5,5],[9,9,6,6],[0,-9,7,4],[-23,-19,4,18],[22,-25,16,4],[32,22,6,6],[-33,30,8,4]])block(...p)
-const ship=new T.Group;s.add(ship)
-box(ship,0,0,0,2,.6,3,0xe9edf1)
-box(ship,0,.45,-.4,1,.5,1.5,0x124055)
-const lights=[-1,1].map(i=>{box(ship,i*1.25,0,.35,.7,.8,2.5,0x247e94);return box(ship,i*1.25,0,1.65,.55,.5,.15,0xffffff)})
-const body=w.createRigidBody(R.RigidBodyDesc.dynamic().enabledTranslations(true,false,true).enabledRotations(false,true,false).setLinearDamping(.45).setAngularDamping(4).setCcdEnabled(true))
-w.createCollider(R.ColliderDesc.cuboid(1.6,.4,1.6).setMass(1).setFriction(.1),body)
+let cx,cz,pending=[]
+function stream(x,z){
+ const X=Math.floor((x-path(z))/size),Z=Math.floor(z/size)
+ if(cx===X&&cz===Z){
+  if(pending.length){const [a,b]=pending.shift();chunks.set(a+','+b,build(a,b))}
+  return
+ }
+ pending=[]
+ cx=X;cz=Z
+ for(const [id,q] of chunks)if(abs(X-q.X)>2||abs(Z-q.Z)>2){
+  s.remove(q.mesh);q.mesh.geometry.dispose();q.walls.forEach(v=>w.removeCollider(v,true));chunks.delete(id)
+ }
+ for(let a=X-2;a<=X+2;a++)for(let b=Z-2;b<=Z+2;b++){
+  const id=a+','+b
+  if(!chunks.has(id)){if(abs(a-X)<2&&abs(b-Z)<2)chunks.set(id,build(a,b));else pending.push([a,b])}
+ }
+}
+const ship=new T.Group(),hull=new T.Group();s.add(ship);ship.add(hull)
+const red=0xd53521,ivory=0xffecc2,black=0x192236,steel=0x394663
+function part(geo,color,x,y,z,glow=false){
+ const m=new T.Mesh(geo,glow?new T.MeshBasicMaterial({color}):new T.MeshStandardMaterial({color,flatShading:true,roughness:.48,metalness:.18}))
+ m.position.set(x,y,z);hull.add(m);return m
+}
+function plate(x,y,z,a,b,d,col,lit=false){return part(new T.BoxGeometry(a,b,d),col,x,y,z,lit)}
+function tube(x,y,z,r,t,d,col,lit=false){
+ const m=part(new T.CylinderGeometry(r,t,d,10),col,x,y,z,lit);m.rotation.x=PI/2;return m
+}
+tube(0,0,-.64,.8,.17,3.37,ivory).scale.z=.66
+tube(0,.14,.7,.69,.8,1.6,red).scale.z=.6
+const glass=part(new T.IcosahedronGeometry(1,1),0x143349,0,.46,-.49)
+glass.scale.set(.55,.48,1.2)
+plate(0,.12,1.61,1.1,.32,.18,black)
+plate(0,.17,1.712,.86,.065,.02,0xff4128,true)
+for(let j=0;j<4;j++)plate(0,.59-j*.012,.75+j*.16,.59,.055,.092,black)
+plate(0,-.16,1.53,.82,.17,.18,steel)
+for(let i=-2;i<=2;i++)plate(i*.14,-.2,1.62,.06,.22,.22,black)
+const jets=[]
+for(const i of [-1,1]){
+ const x=i*1.45
+ plate(i*.93,0,.37,1.26,.19,1.44,ivory).rotation.y=-i*.38
+ tube(x,0,.23,.54,.32,2.95,red)
+ tube(x,0,-1.48,.33,.025,.72,ivory)
+ tube(x,0,.9,.57,.53,.72,ivory)
+ tube(x,0,1.47,.52,.57,.44,black)
+ tube(x,0,1.7,.49,.51,.17,steel)
+ tube(x,0,1.8,.405,.405,.08,black)
+ plate(x,.43,-.1,.145,.06,1.43,ivory).rotation.x=-.07
+ const fin=plate(x+i*.24,.72,1.01,.105,.98,.54,red)
+ fin.rotation.set(.48,0,-i*.32)
+ plate(x+i*.37,1.1,1.22,.13,.095,.54,ivory).rotation.set(.48,0,-i*.32)
+ const ring=tube(x,0,1.85,.337,.337,.035,0x64faff,true)
+ const flame=tube(x,0,1.88,.03,.265,1,0xfbffff,true)
+ jets.push({ring,flame})
+}
+const shadow=new T.Mesh(new T.CircleGeometry(1,20),new T.MeshBasicMaterial({color:0x412124,transparent:true,opacity:.32,depthWrite:false}))
+shadow.rotation.x=-PI/2;shadow.scale.set(2.2,2,1);s.add(shadow)
+const motors=[0,0]
+let heading=0
+const body=w.createRigidBody(R.RigidBodyDesc.dynamic().enabledTranslations(true,false,true).enabledRotations(false,true,false).setLinearDamping(.29).setAngularDamping(3.6).setCcdEnabled(true))
+w.createCollider(R.ColliderDesc.cuboid(1.89,.4,1.7).setMass(1).setFriction(.1),body)
 const zero={x:0,y:0,z:0},keys=new Set()
-function reset(){body.setTranslation({x:0,y:1,z:35},true);body.setRotation({...zero,w:1},true);body.setLinvel(zero,true);body.setAngvel(zero,true)}
+function reset(){motors.fill(0);heading=0;body.setTranslation({x:0,y:1,z:0},true);body.setRotation({...zero,w:1},true);body.setLinvel(zero,true);body.setAngvel(zero,true)}
 reset()
 onkeydown=e=>{keys.add(e.code);if(e.code==='KeyR')reset()}
 onkeyup=e=>keys.delete(e.code)
@@ -97,21 +222,43 @@ document.querySelector('#restart').onclick=()=>{clearInputs();reset()}
 const vec=(x,y,z)=>new T.Vector3(x,y,z).applyQuaternion(body.rotation())
 function step(){
  const right=vec(1,0,0),speed=right.dot(body.linvel())
- body.applyImpulse(right.multiplyScalar(-speed*.07),true)
+ body.applyImpulse(right.multiplyScalar(-speed*.052),true)
  for(let i=0;i<2;i++){
  const power=fingers[i]!==null?thrust[i]:Number(keys.has(i?'KeyE':'KeyQ'))-Number(keys.has(i?'KeyD':'KeyA'))
- lights[i].material.emissive.setHex(power>0?0x00ffff:power<0?0xff2200:0)
- body.applyImpulseAtPoint(vec(0,0,-power*10/60),vec(i?1.25:-1.25,0,0).add(body.translation()),true)
+ const target=power<0?power*.74:power
+ motors[i]+=(target-motors[i])*(1-Math.exp(-1/(60*(target===0?.42:.66))))
+ body.applyImpulseAtPoint(vec(0,0,-motors[i]*6.8/60),vec(i?.76:-.76,0,0).add(body.translation()),true)
  }
  w.step()
 }
 let last=performance.now(),acc=0
+const speedometer=document.querySelector('#v')
 function draw(t){
- acc+=Math.min(.1,(t-last)/1000);last=t
+ const dt=Math.min(.15,(t-last)/1000);last=t;acc+=dt
  while(acc>=1/60){step();acc-=1/60}
- ship.position.copy(body.translation());ship.quaternion.copy(body.rotation())
- c.position.copy(ship.position).add(vec(0,5,9));c.lookAt(vec(0,0,-5).add(ship.position))
- document.querySelector('#v').textContent=Math.round(new T.Vector3().copy(body.linvel()).length()*3.6)+' km/h'
+ const {x,z}=body.translation(),y=height(x,z),speed=new V().copy(body.linvel()).length()
+ stream(x,z)
+ ship.position.set(x,y+1.27+.075*sin(t*.003),z);ship.quaternion.copy(body.rotation())
+ const slope=(dx,dz)=>(height(x+dx,z+dz)-height(x-dx,z-dz))/2
+ const f=vec(0,0,-1),r=vec(1,0,0)
+ hull.rotation.x=slope(f.x,f.z)+.03*sin(t*.002)
+ hull.rotation.z=slope(r.x,r.z)+body.angvel().y*.19
+ shadow.position.set(x,y+.14,z)
+ shadow.quaternion.setFromUnitVectors(new V(0,0,1),new V(-slope(1,0),1,-slope(0,1)).normalize())
+ jets.forEach(({ring,flame},i)=>{
+  const p=motors[i],len=.08+Math.max(0,p)*(1.6+.12*sin(t*.044))
+  ring.material.color.setHex(p<-.04?0xff4c23:0x26efff)
+  flame.scale.y=len;flame.position.z=1.88+len/2
+ })
+ const yaw=Math.atan2(-f.x,-f.z)
+ heading+=Math.atan2(sin(yaw-heading),cos(yaw-heading))*(1-Math.exp(-dt*8))
+ const dist=(c.aspect<.8?12:8.6)+speed*.043
+ c.position.set(x+sin(heading)*dist,y+4.85,z+cos(heading)*dist)
+ c.position.y=Math.max(c.position.y,height(c.position.x,c.position.z)+2)
+ c.lookAt(x-13*sin(heading),y+1.85+.48*(height(x+13*f.x,z+13*f.z)-y),z-13*cos(heading))
+ c.fov=59+speed*.24;c.updateProjectionMatrix()
+ sky.position.copy(c.position);peaks.position.copy(c.position)
+ speedometer.textContent=Math.round(speed*3.6)+' km/h'
  g.render(s,c);requestAnimationFrame(draw)
 }
 requestAnimationFrame(draw)
