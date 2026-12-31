@@ -1,6 +1,26 @@
-<!doctype html><meta charset=utf-8><title>Space Runner</title>
-<style>body{margin:0;background:#172233;color:white;font:15px monospace;overflow:hidden}aside{position:absolute;left:18px;top:18px;background:#0b1729db;padding:14px;line-height:1.7}b{color:#65f9ee}</style>
-<aside><b id="v">Carregando…</b><br>Q / A　 Esquerdo + / −<br>E / D　 Direito　+ / −<br>R　　　 Reiniciar</aside>
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Space Runner</title>
+<style>body{margin:0;background:#172233;color:white;font:15px monospace;overflow:hidden}aside{position:absolute;left:18px;top:18px;background:#0b1729db;padding:14px;line-height:1.7}b{color:#65f9ee}
+body{touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none;-webkit-touch-callout:none}
+canvas{display:block}
+.pad,#restart{display:none}
+@media(any-pointer:coarse),(max-width:900px){
+aside,#restart{position:fixed;top:max(10px,env(safe-area-inset-top));padding:10px 14px;border-radius:12px;background:#091729db}
+aside{left:max(14px,env(safe-area-inset-left))}
+.help{display:none}
+#restart{display:block;right:max(14px,env(safe-area-inset-right));color:white;border:1px solid #ffffff55;font:14px monospace;height:46px}
+.pad{display:flex;position:fixed;bottom:max(6vh,env(safe-area-inset-bottom));height:clamp(144px,48dvh,244px);width:clamp(76px,23vw,100px);border-radius:48px;flex-direction:column;align-items:center;justify-content:space-between;background:#081726b8;border:1px solid #bdd9ef77;touch-action:none;box-sizing:border-box}
+#left{left:max(5vw,env(safe-area-inset-left))}
+#right{right:max(5vw,env(safe-area-inset-right))}
+.pad:before,.pad:after{font:bold 26px/48px monospace;color:#68fff0;content:'+'}
+.pad:after{content:'−';color:#ff927d}
+.pad i{position:absolute;top:24px;bottom:24px;width:4px;background:#ffffff33}
+.pad b{position:absolute;top:50%;margin-top:-24px;width:78%;height:48px;background:#20364c;border:2px solid currentColor;box-sizing:border-box;border-radius:30px;box-shadow:0 4px 10px #0006;text-align:center;line-height:44px;color:white}
+}
+</style>
+<aside><b id="v">Carregando…</b><span class="help"><br>Q / A　 Esquerdo + / −<br>E / D　 Direito　+ / −<br>R　　　 Reiniciar</span></aside>
+<button id="restart">Reiniciar</button>
+<div class="pad" id="left"><i></i><b>ESQ</b></div>
+<div class="pad" id="right"><i></i><b>DIR</b></div>
 <script type=module>
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js'
 import R from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js'
@@ -38,13 +58,48 @@ function reset(){body.setTranslation({x:0,y:1,z:35},true);body.setRotation({...z
 reset()
 onkeydown=e=>{keys.add(e.code);if(e.code==='KeyR')reset()}
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>keys.clear()
+const pads=[...document.querySelectorAll('.pad')]
+const thrust=[0,0], fingers=[null,null]
+function setPower(i,p){
+ thrust[i]=p
+ const pad=pads[i],knob=pad.querySelector('b')
+ knob.style.transform='translateY('+(-p*(pad.clientHeight/2-24))+'px)'
+ knob.style.color=p>0?'#68fff0':p<0?'#ff927d':'white'
+}
+pads.forEach((pad,i)=>{
+ function move(e){
+  if(fingers[i]!==e.pointerId)return
+  const r=pad.getBoundingClientRect()
+  const v=(r.top+r.height/2-e.clientY)/(pad.clientHeight/2-24)
+  setPower(i,Math.sign(v)*Math.min(1,Math.max(0,(Math.abs(v)-.06)/.94)))
+ }
+ pad.onpointerdown=e=>{
+  if(fingers[i]!==null)return
+  pad.setPointerCapture(e.pointerId)
+  fingers[i]=e.pointerId
+  move(e)
+ }
+ pad.onpointermove=move
+ pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{
+  if(fingers[i]===e.pointerId){fingers[i]=null;setPower(i,0)}
+ }
+ pad.oncontextmenu=e=>e.preventDefault()
+})
+function clearInputs(){
+ keys.clear()
+ fingers.fill(null)
+ pads.forEach((_,i)=>setPower(i,0))
+}
+onblur=clearInputs
+addEventListener('resize',clearInputs)
+document.addEventListener('visibilitychange',clearInputs)
+document.querySelector('#restart').onclick=()=>{clearInputs();reset()}
 const vec=(x,y,z)=>new T.Vector3(x,y,z).applyQuaternion(body.rotation())
 function step(){
  const right=vec(1,0,0),speed=right.dot(body.linvel())
  body.applyImpulse(right.multiplyScalar(-speed*.07),true)
  for(let i=0;i<2;i++){
- const power=Number(keys.has(i?'KeyE':'KeyQ'))-Number(keys.has(i?'KeyD':'KeyA'))
+ const power=fingers[i]!==null?thrust[i]:Number(keys.has(i?'KeyE':'KeyQ'))-Number(keys.has(i?'KeyD':'KeyA'))
  lights[i].material.emissive.setHex(power>0?0x00ffff:power<0?0xff2200:0)
  body.applyImpulseAtPoint(vec(0,0,-power*10/60),vec(i?1.25:-1.25,0,0).add(body.translation()),true)
  }
