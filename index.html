@@ -1,0 +1,63 @@
+<!doctype html><meta charset=utf-8><title>Space Runner</title>
+<style>body{margin:0;background:#172233;color:white;font:15px monospace;overflow:hidden}aside{position:absolute;left:18px;top:18px;background:#0b1729db;padding:14px;line-height:1.7}b{color:#65f9ee}</style>
+<aside><b id="v">Carregando…</b><br>Q / A　 Esquerdo + / −<br>E / D　 Direito　+ / −<br>R　　　 Reiniciar</aside>
+<script type=module>
+import * as T from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js'
+import R from 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js'
+await R.init()
+const w=new R.World({x:0,y:0,z:0}),s=new T.Scene,c=new T.PerspectiveCamera(65,1,.1,300),g=new T.WebGLRenderer({antialias:true})
+document.body.append(g.domElement)
+onresize=()=>{g.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()}
+onresize()
+s.background=new T.Color(0x192639)
+s.add(new T.HemisphereLight(0xffffff,0x99bbee,1.8))
+const sun=new T.DirectionalLight(0xffffff,2)
+sun.position.set(4,9,3);s.add(sun)
+function box(parent,x,y,z,a,b,d,color){
+ const geo=new T.BoxGeometry(a,b,d),m=new T.Mesh(geo,new T.MeshStandardMaterial({color}))
+ m.position.set(x,y,z);parent.add(m)
+ m.add(new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.42})))
+ return m
+}
+box(s,0,-.12,0,120,.2,120,0x273649)
+s.add(new T.GridHelper(120,60,0x7fbbcf,0x506983))
+function block(x,z,a,d,h=3,color=0xe86624){
+ box(s,x,h/2,z,a,h,d,color)
+ w.createCollider(R.ColliderDesc.cuboid(a/2,h/2,d/2).setTranslation(x,h/2,z).setRestitution(.25))
+}
+for(let n of [-60,60]){block(n,0,1,120,1.4,0x417492);block(0,n,120,1,1.4,0x417492)}
+for(let p of [[-8,16,5,5],[9,9,6,6],[0,-9,7,4],[-23,-19,4,18],[22,-25,16,4],[32,22,6,6],[-33,30,8,4]])block(...p)
+const ship=new T.Group;s.add(ship)
+box(ship,0,0,0,2,.6,3,0xe9edf1)
+box(ship,0,.45,-.4,1,.5,1.5,0x124055)
+const lights=[-1,1].map(i=>{box(ship,i*1.25,0,.35,.7,.8,2.5,0x247e94);return box(ship,i*1.25,0,1.65,.55,.5,.15,0xffffff)})
+const body=w.createRigidBody(R.RigidBodyDesc.dynamic().enabledTranslations(true,false,true).enabledRotations(false,true,false).setLinearDamping(.45).setAngularDamping(4).setCcdEnabled(true))
+w.createCollider(R.ColliderDesc.cuboid(1.6,.4,1.6).setMass(1).setFriction(.1),body)
+const zero={x:0,y:0,z:0},keys=new Set()
+function reset(){body.setTranslation({x:0,y:1,z:35},true);body.setRotation({...zero,w:1},true);body.setLinvel(zero,true);body.setAngvel(zero,true)}
+reset()
+onkeydown=e=>{keys.add(e.code);if(e.code==='KeyR')reset()}
+onkeyup=e=>keys.delete(e.code)
+onblur=()=>keys.clear()
+const vec=(x,y,z)=>new T.Vector3(x,y,z).applyQuaternion(body.rotation())
+function step(){
+ const right=vec(1,0,0),speed=right.dot(body.linvel())
+ body.applyImpulse(right.multiplyScalar(-speed*.07),true)
+ for(let i=0;i<2;i++){
+ const power=Number(keys.has(i?'KeyE':'KeyQ'))-Number(keys.has(i?'KeyD':'KeyA'))
+ lights[i].material.emissive.setHex(power>0?0x00ffff:power<0?0xff2200:0)
+ body.applyImpulseAtPoint(vec(0,0,-power*10/60),vec(i?1.25:-1.25,0,0).add(body.translation()),true)
+ }
+ w.step()
+}
+let last=performance.now(),acc=0
+function draw(t){
+ acc+=Math.min(.1,(t-last)/1000);last=t
+ while(acc>=1/60){step();acc-=1/60}
+ ship.position.copy(body.translation());ship.quaternion.copy(body.rotation())
+ c.position.copy(ship.position).add(vec(0,5,9));c.lookAt(vec(0,0,-5).add(ship.position))
+ document.querySelector('#v').textContent=Math.round(new T.Vector3().copy(body.linvel()).length()*3.6)+' km/h'
+ g.render(s,c);requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script>
